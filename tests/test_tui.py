@@ -14,6 +14,7 @@ class ShellModeTest(unittest.TestCase):
         events: list[str] = []
         screen = mock.Mock()
         screen.clearok.side_effect = lambda *_a, **_k: events.append("clearok")
+        screen.refresh.side_effect = lambda *_a, **_k: events.append("refresh")
         with (
             mock.patch.object(tui.vms, "list_vms", return_value=[]),
             mock.patch.object(tui, "_ask", return_value="mac"),
@@ -23,17 +24,22 @@ class ShellModeTest(unittest.TestCase):
                 "create",
                 side_effect=lambda *_a, **_k: events.append("create"),
             ),
-            mock.patch.object(tui.curses, "def_shell_mode", side_effect=lambda: events.append("def")),
-            mock.patch.object(tui.curses, "reset_shell_mode", side_effect=lambda: events.append("reset")),
+            mock.patch.object(tui.curses, "def_prog_mode", side_effect=lambda: events.append("defprog")),
+            mock.patch.object(tui.curses, "endwin", side_effect=lambda: events.append("endwin")),
+            mock.patch.object(tui.curses, "reset_prog_mode", side_effect=lambda: events.append("resetprog")),
         ):
             message = tui._act(screen, mock.Mock(), "create")
-        self.assertEqual(events, ["def", "create", "reset", "clearok"])
+        self.assertEqual(
+            events,
+            ["defprog", "endwin", "create", "resetprog", "clearok", "refresh"],
+        )
         self.assertEqual(message, "the VM mac is ready")
 
     def test_the_screen_comes_back_even_when_the_program_fails(self) -> None:
         events: list[str] = []
         screen = mock.Mock()
         screen.clearok.side_effect = lambda *_a, **_k: events.append("clearok")
+        screen.refresh.side_effect = lambda *_a, **_k: events.append("refresh")
 
         def fail(*_a: object, **_k: object) -> None:
             events.append("create")
@@ -44,12 +50,16 @@ class ShellModeTest(unittest.TestCase):
             mock.patch.object(tui, "_ask", return_value="mac"),
             mock.patch.object(tui, "_choose", return_value="ventura"),
             mock.patch.object(tui.vms, "create", side_effect=fail),
-            mock.patch.object(tui.curses, "def_shell_mode", side_effect=lambda: events.append("def")),
-            mock.patch.object(tui.curses, "reset_shell_mode", side_effect=lambda: events.append("reset")),
+            mock.patch.object(tui.curses, "def_prog_mode", side_effect=lambda: events.append("defprog")),
+            mock.patch.object(tui.curses, "endwin", side_effect=lambda: events.append("endwin")),
+            mock.patch.object(tui.curses, "reset_prog_mode", side_effect=lambda: events.append("resetprog")),
         ):
             with self.assertRaises(RuntimeError):
                 tui._act(screen, mock.Mock(), "create")
-        self.assertEqual(events, ["def", "create", "reset", "clearok"])
+        self.assertEqual(
+            events,
+            ["defprog", "endwin", "create", "resetprog", "clearok", "refresh"],
+        )
 
 
 if __name__ == "__main__":
