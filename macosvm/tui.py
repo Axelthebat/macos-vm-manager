@@ -11,8 +11,10 @@ a `script` transcript), it falls back to asking by number.
 
 from __future__ import annotations
 
+import contextlib
 import curses
 import sys
+from collections.abc import Iterator
 
 from . import doctor, reims, ui, vms
 from .config import Paths
@@ -94,6 +96,27 @@ def _page(screen, title: str, lines: list[str]) -> None:
     _line(screen, height - 1, " press any key ", curses.A_DIM)
     screen.refresh()
     screen.getch()
+
+
+@contextlib.contextmanager
+def _shell(screen) -> Iterator[None]:
+    """Run what writes to the terminal with the menu out of the way.
+
+    The programs the menu calls (reims-ctl downloading macOS, starting a VM)
+    draw their own output on the terminal the menu owns, progress line and
+    all. Without handing the terminal back first, their output lands wherever
+    the menu left the cursor and fights the curses screen — the progress line
+    marches across it instead of rewriting itself in place. def_shell_mode
+    gives back the cooked terminal (already sane, courtesy of
+    term.sane_terminal in main); reset_shell_mode takes it back, and clearok
+    makes curses repaint everything, since the screen changed underneath it.
+    """
+    curses.def_shell_mode()
+    try:
+        yield
+    finally:
+        curses.reset_shell_mode()
+        screen.clearok(True)
 
 
 def _ask(screen, question: str, default: str = "") -> str:
@@ -198,7 +221,8 @@ def _act(screen, paths: Paths, action: str) -> str:
         macos = _choose(screen, "which macOS", list(MACOS_VERSIONS))
         if macos is None:
             return "nothing was created"
-        vms.create(paths, name, macos=macos)
+        with _shell(screen):
+            vms.create(paths, name, macos=macos)
         return f"the VM {name} is ready"
 
     if action == "doctor":
@@ -226,10 +250,12 @@ def _act(screen, paths: Paths, action: str) -> str:
         return "there are no VMs yet" if not found else "nothing was chosen"
 
     if action == "start":
-        reims.ctl("start", vm.name, capture=False)
+        with _shell(screen):
+            reims.ctl("start", vm.name, capture=False)
         return f"{vm.name} is starting"
     if action == "stop":
-        reims.ctl("stop", vm.name, capture=False)
+        with _shell(screen):
+            reims.ctl("stop", vm.name, capture=False)
         return f"{vm.name} is going down"
     if action == "backup":
         archive = vms.backup(paths, vm)
@@ -243,7 +269,8 @@ def _act(screen, paths: Paths, action: str) -> str:
     if action == "delete":
         if not _choose(screen, f"delete {vm.name} and everything in it?", ["no", "yes"]) == "yes":
             return "left alone"
-        vms.delete(paths, vm.name)
+        with _shell(screen):
+            vms.delete(paths, vm.name)
         return f"{vm.name} is gone"
 
     return ""
