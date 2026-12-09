@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import signal
 import sys
 import termios
 from collections.abc import Iterator
@@ -36,6 +37,27 @@ def _is_terminal(fd: int) -> bool:
         return os.isatty(fd)
     except OSError:
         return False
+
+
+@contextlib.contextmanager
+def _ignore_tostop() -> Iterator[None]:
+    """Block SIGTTOU while the terminal settings change.
+
+    Setting the attributes of a background job's controlling terminal stops
+    the whole process with SIGTTOU before the call returns, so suppressing
+    the error changes nothing. Blocking the signal for the duration of the
+    change is what POSIX provides for exactly this. Outside the main thread
+    there is no mask to set, and the change is attempted unprotected.
+    """
+    try:
+        previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+    except (AttributeError, OSError, ValueError):
+        yield
+        return
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def _tty_devices() -> list[tuple[int, list]]:
@@ -66,15 +88,17 @@ def _tty_devices() -> list[tuple[int, list]]:
 def sane_terminal() -> Iterator[None]:
     """Let the programs that draw a progress line rewrite it in place."""
     devices = _tty_devices()
-    for fd, saved in devices:
-        attributes = list(saved)
-        attributes[1] = _sane_oflag(attributes[1])
-        with contextlib.suppress(termios.error, OSError):
-            termios.tcsetattr(fd, termios.TCSANOW, attributes)
+    with _ignore_tostop():
+        for fd, saved in devices:
+            attributes = list(saved)
+            attributes[1] = _sane_oflag(attributes[1])
+            with contextlib.suppress(termios.error, OSError):
+                termios.tcsetattr(fd, termios.TCSANOW, attributes)
 
     try:
         yield
     finally:
-        for fd, saved in reversed(devices):
-            with contextlib.suppress(termios.error, OSError):
-                termios.tcsetattr(fd, termios.TCSANOW, saved)
+        with _ignore_tostop():
+            for fd, saved in reversed(devices):
+                with contextlib.suppress(termios.error, OSError):
+                    termios.tcsetattr(fd, termios.TCSANOW, saved)
