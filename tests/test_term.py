@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import os
 import pty
+import signal
 import termios
 import unittest
 from unittest import mock
@@ -36,6 +37,24 @@ class SaneOflagTest(unittest.TestCase):
         result = term._sane_oflag(flags)
         mask = termios.OCRNL | termios.ONLCR | termios.OPOST
         self.assertEqual(result & ~mask, flags & ~mask)
+
+
+@unittest.skipUnless(hasattr(signal, "pthread_sigmask"), "needs signal masks")
+class TostopMaskTest(unittest.TestCase):
+    def test_sigttoU_is_blocked_inside_and_the_mask_restored(self) -> None:
+        before = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+        with term._ignore_tostop():
+            during = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+            self.assertIn(signal.SIGTTOU, during)
+        after = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+        self.assertEqual(after, before)
+
+    def test_the_mask_is_restored_even_when_the_body_raises(self) -> None:
+        before = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+        with self.assertRaises(RuntimeError), term._ignore_tostop():
+            raise RuntimeError("boom")
+        after = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+        self.assertEqual(after, before)
 
 
 @unittest.skipUnless(hasattr(pty, "openpty"), "needs a unix pty")
