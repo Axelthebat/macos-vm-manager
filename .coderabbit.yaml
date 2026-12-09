@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v3.json
+version: 3
+language: "pt-BR"
+
+reviews:
+  behavior:
+    profile: "chill"
+    code_guidelines:
+      enabled: true
+      filePatterns:
+        - files: "CLAUDE.md"
+          applyTo: "**/*.py"
+  auto_review:
+    enabled: true
+    drafts: false
+    incremental_review: true
+    labels:
+      - "!do-not-review"
+  tools:
+    ruff:
+      enabled: true
+      config_file: "pyproject.toml"
+    shellcheck:
+      enabled: true
+    gitleaks:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    yamllint:
+      enabled: true
