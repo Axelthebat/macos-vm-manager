@@ -106,17 +106,24 @@ def _shell(screen) -> Iterator[None]:
     draw their own output on the terminal the menu owns, progress line and
     all. Without handing the terminal back first, their output lands wherever
     the menu left the cursor and fights the curses screen — the progress line
-    marches across it instead of rewriting itself in place. def_shell_mode
-    gives back the cooked terminal (already sane, courtesy of
-    term.sane_terminal in main); reset_shell_mode takes it back, and clearok
-    makes curses repaint everything, since the screen changed underneath it.
+    marches across it instead of rewriting itself in place.
+
+    endwin de-initializes curses and hands back the normal terminal as it
+    was at initscr (already sane, courtesy of term.sane_terminal in main).
+    def_shell_mode would not do: it only saves the current mode, so called
+    under curses it saves the curses mode itself. def_prog_mode first saves
+    the curses mode so reset_prog_mode can put it back afterwards; clearok
+    then makes curses repaint everything, since the screen changed
+    underneath it.
     """
-    curses.def_shell_mode()
+    curses.def_prog_mode()
+    curses.endwin()
     try:
         yield
     finally:
-        curses.reset_shell_mode()
+        curses.reset_prog_mode()
         screen.clearok(True)
+        screen.refresh()
 
 
 def _ask(screen, question: str, default: str = "") -> str:
